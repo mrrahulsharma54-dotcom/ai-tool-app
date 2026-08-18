@@ -1,0 +1,77 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["name", "email", "role", "createdAt"]
+    },
+    "AITool": {
+      "title": "AITool",
+      "description": "An AI Tool configuration",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "slug": { "type": "string", "maxLength": 100, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "maxLength": 50 },
+        "icon": { "type": "string", "maxLength": 50 },
+        "systemPrompt": { "type": "string", "maxLength": 5000 },
+        "placeholder": { "type": "string", "maxLength": 200 },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["name", "slug", "description", "category", "icon", "systemPrompt", "placeholder", "enabled", "createdAt", "updatedAt"]
+    },
+    "History": {
+      "title": "History",
+      "description": "A user's history of generating content",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "toolId": { "type": "string", "maxLength": 128 },
+        "toolName": { "type": "string", "maxLength": 100 },
+        "input": { "type": "string", "maxLength": 5000 },
+        "output": { "type": "string", "maxLength": 10000 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "toolId", "toolName", "input", "output", "createdAt"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "A user's favorited tool",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "toolId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "toolId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Stores user profiles"
+    },
+    "/aiTools/{toolId}": {
+      "schema": { "$ref": "#/entities/AITool" },
+      "description": "Stores AI Tools configurations"
+    },
+    "/history/{historyId}": {
+      "schema": { "$ref": "#/entities/History" },
+      "description": "Stores user generation histories"
+    },
+    "/favorites/{favoriteId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "Stores user favorited tools"
+    }
+  }
+}

@@ -1,0 +1,118 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitives
+    function isSignedIn() { return request.auth != null; }
+    function isEmailVerified() { return request.auth.token.email_verified == true; }
+    function isAdmin() { 
+      return isSignedIn() && (
+        request.auth.token.email == 'boxput2.o@gmail.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    // Validation Helpers
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email', 'role', 'createdAt']) &&
+             data.keys().size() == 4 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.email is string && data.email.size() > 0 && data.email.size() <= 200 &&
+             data.role in ['user', 'admin'] &&
+             data.createdAt is number;
+    }
+
+    function isValidAITool(data) {
+      return data.keys().hasAll(['name', 'slug', 'description', 'category', 'icon', 'systemPrompt', 'placeholder', 'enabled', 'createdAt', 'updatedAt']) &&
+             data.keys().size() == 10 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.slug is string && data.slug.size() > 0 && data.slug.size() <= 100 && data.slug.matches('^[a-z0-9-]+$') &&
+             data.description is string && data.description.size() <= 500 &&
+             data.category is string && data.category.size() <= 50 &&
+             data.icon is string && data.icon.size() <= 50 &&
+             data.systemPrompt is string && data.systemPrompt.size() > 0 && data.systemPrompt.size() <= 5000 &&
+             data.placeholder is string && data.placeholder.size() <= 200 &&
+             data.enabled is bool &&
+             data.createdAt is number &&
+             data.updatedAt is number;
+    }
+
+    function isValidHistory(data) {
+      return data.keys().hasAll(['userId', 'toolId', 'toolName', 'input', 'output', 'createdAt']) &&
+             data.keys().size() == 6 &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.toolId is string && data.toolId.size() > 0 && data.toolId.size() <= 128 &&
+             data.toolName is string && data.toolName.size() > 0 && data.toolName.size() <= 100 &&
+             data.input is string && data.input.size() <= 5000 &&
+             data.output is string && data.output.size() <= 10000 &&
+             data.createdAt is number;
+    }
+
+    function isValidFavorite(data) {
+      return data.keys().hasAll(['userId', 'toolId', 'createdAt']) &&
+             data.keys().size() == 3 &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.toolId is string && data.toolId.size() > 0 && data.toolId.size() <= 128 &&
+             data.createdAt is number;
+    }
+
+    // Match users
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && 
+                       isValidUser(incoming()) && 
+                       (incoming().role == 'user' || request.auth.token.email == 'boxput2.o@gmail.com');
+      allow update: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && 
+                       isValidUser(incoming()) &&
+                       incoming().email == existing().email && 
+                       incoming().createdAt == existing().createdAt &&
+                       (incoming().role == existing().role || request.auth.token.email == 'boxput2.o@gmail.com') &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role']);
+      allow delete: if false; // Users shouldn't be deleted via client SDK
+    }
+
+    // Match aiTools
+    match /aiTools/{toolId} {
+      allow get: if isAdmin() || existing().enabled == true;
+      allow list: if isAdmin() || resource.data.enabled == true;
+      allow create: if isAdmin() && isValidId(toolId) && isValidAITool(incoming());
+      allow update: if isAdmin() && isValidId(toolId) && isValidAITool(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'description', 'category', 'icon', 'systemPrompt', 'placeholder', 'enabled', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(toolId);
+    }
+
+    // Match history
+    match /history/{historyId} {
+      allow get: if isSignedIn() && isValidId(historyId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(historyId) && 
+                       isValidHistory(incoming()) && 
+                       incoming().userId == request.auth.uid &&
+                       exists(/databases/$(database)/documents/aiTools/$(incoming().toolId));
+      allow update: if false; // History is immutable
+      allow delete: if isSignedIn() && isValidId(historyId) && existing().userId == request.auth.uid;
+    }
+
+    // Match favorites
+    match /favorites/{favoriteId} {
+      allow get: if isSignedIn() && isValidId(favoriteId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(favoriteId) && 
+                       isValidFavorite(incoming()) && 
+                       incoming().userId == request.auth.uid &&
+                       exists(/databases/$(database)/documents/aiTools/$(incoming().toolId));
+      allow update: if false; // Favorites are immutable (just delete and recreate)
+      allow delete: if isSignedIn() && isValidId(favoriteId) && existing().userId == request.auth.uid;
+    }
+  }
+}
